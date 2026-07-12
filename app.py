@@ -28,12 +28,6 @@ from price_data import (
     RELAY_RXG26BD_PRICE, SOCKET_RGZE08E_PRICE,
     ABB_E91_FUSE_PRICE, ABB_E9F10_LINK_PRICE, WOP4_PRICE,
 )
-from panel_layout import (
-    build_panel_figure, ms116_model,
-    mpcb_comp, contactor_comp, mcb3p_comp, mcb1p_comp, inverter_comp,
-    softstart_comp, relay_comp, fuse_comp, wop4_comp, main_cb_comp,
-    plc_cpu_comp, plc_sm_comp, ps_comp, terminal_comp,
-)
 from standards_data import (
     TABLE_4_1, TABLE_4_2, table_5_20_df, table_5_27_df, DESIGN_RULES,
     DEMAND_FACTORS, CORRECTION_FACTORS, thw_in_conduit_df,
@@ -52,20 +46,19 @@ st.set_page_config(
     layout="wide",
 )
 
-# ─── Theme — single charcoal / minimal ───────────────────────────────────────
+# ─── Theme — light / clean ───────────────────────────────────────────────────
 P = dict(
-    bg="#161719", panel="#202125", panel2="#1a1b1e", border="#2e3036",
-    text="#e6e7ea", muted="#9a9ca3", heading="#f5f6f8",
-    accent="#f5b942", accent2="#ffd27a", accent_soft="rgba(245,185,66,.12)",
-    shadow="rgba(0,0,0,.30)",
+    bg="#f6f7f9", panel="#ffffff", panel2="#fbfbfc", border="#e4e7ec",
+    text="#333a45", muted="#697386", heading="#1c2330",
+    accent="#d97706", accent2="#b45309", accent_soft="rgba(217,119,6,.08)",
+    shadow="rgba(16,24,40,.05)",
 )
-PANEL_THEME = "dark"
 
 st.markdown(f"""
 <style>
 .stApp {{
   background:
-    radial-gradient(1200px 540px at 50% -12%, rgba(245,185,66,.05) 0%, transparent 60%),
+    radial-gradient(1200px 540px at 50% -12%, rgba(217,119,6,.04) 0%, transparent 60%),
     {P['bg']};
   color: {P['text']};
 }}
@@ -105,7 +98,7 @@ hr {{ border-color: {P['border']}; }}
   transition: border-color .15s ease;
 }}
 [data-testid="stMetric"]:hover {{ border-color: {P['accent']}66; }}
-[data-testid="stMetricValue"] {{ color: {P['accent']}; font-weight: 700; }}
+[data-testid="stMetricValue"] {{ color: {P['accent2']}; font-weight: 700; }}
 [data-testid="stMetricLabel"], [data-testid="stMetricDelta"] {{ color: {P['muted']} !important; }}
 
 /* Tabs → minimal pill */
@@ -115,9 +108,9 @@ hr {{ border-color: {P['border']}; }}
   border-radius: 9px; padding: 8px 17px; color: {P['muted']}; font-weight: 500;
 }}
 .stTabs [aria-selected="true"] {{
-  background: {P['accent_soft']}; border-color: {P['accent']}; color: {P['accent']};
+  background: {P['accent_soft']}; border-color: {P['accent']}; color: {P['accent2']};
 }}
-.stTabs [aria-selected="true"] * {{ color: {P['accent']} !important; }}
+.stTabs [aria-selected="true"] * {{ color: {P['accent2']} !important; }}
 .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {{ display: none; }}
 
 /* Tables / editors / charts */
@@ -146,8 +139,9 @@ hr {{ border-color: {P['border']}; }}
 /* Buttons */
 .stDownloadButton button, .stButton button {{
   background: {P['accent']}; border: none; border-radius: 9px;
-  color: #1a1304; font-weight: 700;
+  color: #ffffff; font-weight: 700;
 }}
+.stDownloadButton button *, .stButton button * {{ color: #ffffff !important; }}
 .stDownloadButton button:hover, .stButton button:hover {{ filter: brightness(1.06); }}
 
 [data-testid="stAlert"] {{ border-radius: 11px; }}
@@ -157,7 +151,7 @@ hr {{ border-color: {P['border']}; }}
 st.markdown("""
 <div class="hero">
   <h1><span class="spark">⚡</span> Electrical Load Schedule Calculator <span class="badge">วสท. Standard</span></h1>
-  <p>MCC / Motor Control Center · Load Schedule · BOM · PLC I/O · Panel Layout · Standards — v1.2</p>
+  <p>MCC / Motor Control Center · Load Schedule · BOM · PLC I/O · Wireway · Standards — v1.3</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -232,7 +226,7 @@ motor_df = st.data_editor(
     use_container_width=True,
     column_config={
         "Description": st.column_config.TextColumn("Description", width="medium"),
-        "kW": st.column_config.NumberColumn("kW", min_value=0.1, max_value=1000.0, step=0.1, format="%.2f"),
+        "kW": st.column_config.NumberColumn("kW", min_value=0.01, max_value=1000.0, step=0.01, format="%.2f"),
         "Qty": st.column_config.NumberColumn("Qty", min_value=1, max_value=200, step=1),
         "Control": st.column_config.SelectboxColumn(
             "Control Type", options=["DOL", "VSD", "Y-D", "SS"], required=True,
@@ -388,24 +382,254 @@ else:
 
 sensor_di, sensor_ai, sensor_comm = sensor_io_counts(sensors)
 
-# ─── Calculate ───────────────────────────────────────────────────────────────
-if not motors and not sp_loads and not sensors:
-    st.info("กรอกข้อมูลโหลด (3 เฟส / 1 เฟส / sensor) ด้านบนเพื่อเริ่มคำนวณ")
-    st.stop()
+# ─── Calculate — button-gated ─────────────────────────────────────────────────
+st.divider()
+btn_col, cap_col = st.columns([1, 2])
+run_calc = btn_col.button("🧮 คำนวณ / อัพเดทผลลัพธ์", type="primary",
+                          use_container_width=True)
+cap_col.caption("ผลใน Load Schedule / BOM / PLC I/O คำนวณเมื่อกดปุ่มนี้เท่านั้น — "
+                "แก้ค่าในตารางหรือ sidebar แล้วกดใหม่เพื่ออัพเดทผล")
 
-results, sp_results, feeder, phase_totals = calculate_load_schedule(
-    motors, sp_loads, demand_factor=df
-)
+if run_calc:
+    if not motors and not sp_loads and not sensors:
+        st.warning("ยังไม่มีข้อมูลโหลด — กรอกตาราง 3 เฟส / 1 เฟส / sensor "
+                   "ก่อนกดคำนวณ")
+        st.session_state.pop("calc", None)
+    else:
+        results, sp_results, feeder, phase_totals = calculate_load_schedule(
+            motors, sp_loads, demand_factor=df
+        )
+        # Interface relays (RXG26BD): minimum 1 per inverter (VSD) + user extras
+        n_vsd = sum(m.qty for m in motors if m.control == "VSD")
+        st.session_state.calc = dict(
+            results=results, sp_results=sp_results, feeder=feeder,
+            phase_totals=phase_totals, motors=motors, sp_loads=sp_loads,
+            sensors=sensors, sensor_di=sensor_di, sensor_ai=sensor_ai,
+            sensor_comm=sensor_comm, n_vsd=n_vsd,
+            n_relays=n_vsd + int(extra_relays),
+            # snapshot of sidebar settings used for this calculation
+            df=df, voltage=voltage, main_cable_len=main_cable_len,
+            main_cable_type=main_cable_type, has_plc=has_plc,
+            plc_brand=plc_brand, plc_model=plc_model,
+            extra_di=int(extra_di), extra_dq=int(extra_dq),
+            include_panel=include_panel, include_labour=include_labour,
+            extra_relays=int(extra_relays),
+        )
 
-# Interface relays (RXG26BD): minimum 1 per inverter (VSD) + user extras
-n_vsd = sum(m.qty for m in motors if m.control == "VSD")
-n_relays = n_vsd + int(extra_relays)
+calc = st.session_state.get("calc")
 
 # ─── Tab layout ───────────────────────────────────────────────────────────────
-tab_schedule, tab_bom, tab_plc, tab_layout, tab_wireway, tab_std = st.tabs(
+tab_schedule, tab_bom, tab_plc, tab_wireway, tab_std = st.tabs(
     ["📊 Load Schedule", "💰 Bill of Materials (BOM)", "🔌 PLC I/O Estimate",
-     "🗄️ Panel Layout", "📏 คำนวณราง Wireway", "📖 มาตรฐาน (วสท.)"]
+     "📏 คำนวณราง Wireway", "📖 มาตรฐาน (วสท.)"]
 )
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB — คำนวณราง Wireway / ท่อร้อยสาย (ไม่ต้องกดคำนวณ)
+# ══════════════════════════════════════════════════════════════════════════════
+with tab_wireway:
+    st.subheader("📏 คำนวณขนาดราง Wireway / ท่อร้อยสาย (Conduit)")
+    st.caption(
+        "เลือก **ชนิดสาย + ขนาด + จำนวนเส้น** ในตารางด้านล่าง แล้วกด **ยืนยันและคำนวณ** → "
+        "โปรแกรมรวมพื้นที่หน้าตัดสาย แล้วเลือก **ราง Wireway** (สาย ≤ 20%) และ **ท่อร้อยสาย** "
+        "(สาย ≤ 40%) ที่เล็กที่สุดที่พอดี (เกณฑ์ วสท. / NEC)"
+    )
+
+    if "wireway_rows" not in st.session_state:
+        st.session_state.wireway_rows = pd.DataFrame([
+            {"ชนิดสาย": "THW (IEC01)", "ขนาด (mm²)": 2.5, "จำนวน (เส้น)": 12},
+            {"ชนิดสาย": "VCT-3C", "ขนาด (mm²)": 2.5, "จำนวน (เส้น)": 6},
+        ])
+
+    # ── Input form: edits commit only when the confirm button is pressed ──
+    with st.form("wireway_form"):
+        edited = st.data_editor(
+            st.session_state.wireway_rows,
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="wireway_editor",
+            column_config={
+                "ชนิดสาย": st.column_config.SelectboxColumn(
+                    "ชนิดสาย", options=CABLE_TYPE_OPTIONS, required=True,
+                    help="THW/NYY/CV = สายกำลัง · VCT/CVV/VTF/YSLY-JZ/VCT-G = สายคอนโทรล/สื่อสาร"),
+                "ขนาด (mm²)": st.column_config.SelectboxColumn(
+                    "ขนาด (mm²)", options=CABLE_SIZE_OPTIONS, required=True),
+                "จำนวน (เส้น)": st.column_config.NumberColumn(
+                    "จำนวน (เส้น)", min_value=0, step=1, format="%d", required=True),
+            },
+        )
+        confirmed = st.form_submit_button("✅ ยืนยันและคำนวณ", type="primary",
+                                          use_container_width=True)
+
+    if confirmed:
+        st.session_state.wireway_rows = edited.reset_index(drop=True)
+        st.session_state.wireway_done = True
+
+    if not st.session_state.get("wireway_done"):
+        st.info("👆 กรอกรายการสายแล้วกด **ยืนยันและคำนวณ** เพื่อหาขนาดราง/ท่อ")
+    else:
+        rows = st.session_state.wireway_rows
+        detail_rows = []
+        total_area = 0.0
+        warnings = []
+        for _, row in rows.iterrows():
+            ctype = row["ชนิดสาย"]
+            size = row["ขนาด (mm²)"]
+            qty = int(row["จำนวน (เส้น)"]) if pd.notna(row["จำนวน (เส้น)"]) else 0
+            if not ctype or pd.isna(size) or qty <= 0:
+                continue
+            area1 = cable_area(ctype, float(size))
+            if area1 is None:
+                warnings.append(f"{ctype} ขนาด {size:g} mm² — ไม่มีในตาราง (ข้ามแถวนี้)")
+                continue
+            line_area = area1 * qty
+            total_area += line_area
+            detail_rows.append({
+                "ชนิดสาย": ctype, "ขนาด (mm²)": f"{float(size):g}", "จำนวน": qty,
+                "พื้นที่/เส้น (mm²)": round(area1, 2),
+                "พื้นที่รวม (mm²)": round(line_area, 2),
+            })
+
+        for w in warnings:
+            st.warning("⚠️ " + w)
+
+        ww_label, ww_area, ww_pct = select_wireway(total_area)
+        cd_label, cd_area, cd_pct = select_conduit(total_area)
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("พื้นที่สายรวม", f"{total_area:,.0f} mm²")
+        c2.metric("ราง Wireway (≤20%)", ww_label or "—",
+                  f"{ww_pct:.1f}% ของหน้าตัด" if ww_label else None)
+        c3.metric("ท่อร้อยสาย Conduit (≤40%)", cd_label or "—",
+                  f"{cd_pct:.1f}% ของหน้าตัด" if cd_label else None)
+
+        if ww_label:
+            st.success(
+                f"✅ **ราง Wireway: {ww_label} mm** (หน้าตัด {ww_area:,.0f} mm²) — "
+                f"ต้องการหน้าตัด ≥ {total_area / WIREWAY_FILL:,.0f} mm² (สาย ≤ 20%)\n\n"
+                f"✅ **ท่อร้อยสาย: {cd_label}** (หน้าตัด {cd_area:,.0f} mm²) — "
+                f"ต้องการหน้าตัด ≥ {total_area / CONDUIT_FILL:,.0f} mm² (สาย ≤ 40%)"
+            )
+
+        if detail_rows:
+            st.markdown("#### รายละเอียดการคำนวณ")
+            st.dataframe(pd.DataFrame(detail_rows), hide_index=True,
+                         use_container_width=True)
+
+    with st.expander("📋 ตารางขนาดราง Wireway (20%) และ ท่อร้อยสาย (40%)"):
+        cw1, cw2 = st.columns(2)
+        with cw1:
+            st.markdown("**Wireway W×H (mm)**")
+            st.dataframe(pd.DataFrame([
+                {"ขนาดราง (mm)": lbl, "หน้าตัด (mm²)": f"{a:,.0f}",
+                 "ใช้ได้ 20% (mm²)": f"{a * WIREWAY_FILL:,.0f}"}
+                for lbl, a in WIREWAY_SIZES
+            ]), hide_index=True, use_container_width=True, height=340)
+        with cw2:
+            st.markdown("**Conduit (ท่อร้อยสาย)**")
+            st.dataframe(pd.DataFrame([
+                {"ขนาดท่อ": lbl, "หน้าตัด (mm²)": f"{a:,.0f}",
+                 "ใช้ได้ 40% (mm²)": f"{a * CONDUIT_FILL:,.0f}"}
+                for lbl, a in CONDUIT_SIZES
+            ]), hide_index=True, use_container_width=True, height=340)
+
+    with st.expander("📐 ตารางพื้นที่หน้าตัดสาย (mm² ต่อเส้น — รวมฉนวน)"):
+        area_df = pd.DataFrame(
+            {t: AREA_DATA[t] for t in CABLE_TYPE_OPTIONS}
+        ).T
+        area_df = area_df.reindex(columns=CABLE_SIZE_OPTIONS)
+        area_df.index.name = "ชนิดสาย \\ ขนาด (mm²)"
+        st.dataframe(area_df, use_container_width=True, height=420)
+
+    st.info("📌 เกณฑ์: พื้นที่หน้าตัดสายรวม ≤ **20%** ของราง Wireway · ≤ **40%** ของท่อร้อยสาย · "
+            "พื้นที่สายรวมฉนวน (OD) จากตารางผู้ผลิต — POWER: THW/NYY/CV · "
+            "CONTROL/COMM: VCT/CVV/VTF/YSLY-JZ(OZ)/VCT-G")
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB — มาตรฐาน (วสท.) (ไม่ต้องกดคำนวณ)
+# ══════════════════════════════════════════════════════════════════════════════
+with tab_std:
+    st.subheader("📖 ตารางมาตรฐานการออกแบบไฟฟ้า (วสท. / EIT 2564)")
+    st.caption("ตารางอ้างอิงสำหรับการออกแบบ — ตรวจสอบกับมาตรฐาน วสท. ฉบับจริงก่อนใช้งานจริง")
+
+    st.markdown("#### ตารางที่ 5-20 — สาย THW / IEC01 (Cu, PVC 70°C) · เดินในท่อร้อยสายในอากาศ")
+    st.caption("พิกัดกระแส (A) @ตัวนำ 70°C, รอบ 40°C · แบ่งหมวด: **กลุ่มที่ 1 / กลุ่มที่ 2** × "
+               "**จำนวนตัวนำกระแส 2 / 3** × **ลักษณะตัวนำ แกนเดียว / หลายแกน** · "
+               "โปรแกรมใช้คอลัมน์ กลุ่ม 2 · 3 ตัวนำ · แกนเดียว (3 เฟส)")
+    st.dataframe(table_5_20_df(), use_container_width=True, height=360)
+
+    st.markdown("#### ตารางที่ 5-27 — สาย CV / XLPE (Cu, 90°C) · เดินในท่อร้อยสายในอากาศ")
+    st.caption("พิกัดกระแส (A) @ตัวนำ 90°C, รอบ 40°C · แบ่งหมวดเดียวกับ 5-20 "
+               "(กลุ่ม 1/2 × 2/3 ตัวนำ × แกนเดียว/หลายแกน) · IEC 60502-1 · "
+               "XLPE ทนกระแสสูงกว่า PVC")
+    st.dataframe(table_5_27_df(), use_container_width=True, height=360)
+
+    cstd1, cstd2 = st.columns(2)
+    with cstd1:
+        st.markdown("#### ตารางที่ 4-1 — สายต่อหลักดิน (Grounding Electrode)")
+        st.caption("ตามขนาดตัวนำประธานรวม (Cu)")
+        st.dataframe(pd.DataFrame(TABLE_4_1), hide_index=True, use_container_width=True)
+    with cstd2:
+        st.markdown("#### ตารางที่ 4-2 — สายดินบริภัณฑ์ (Equipment Ground)")
+        st.caption("ตามพิกัด CB / OCP (AT)")
+        st.dataframe(pd.DataFrame(TABLE_4_2), hide_index=True, use_container_width=True)
+
+    st.divider()
+    c3, c4 = st.columns(2)
+    with c3:
+        st.markdown("#### แรงดันตก mV/A/m (Cu, PVC 70°C) — ตาราง ฐ.2")
+        st.caption("VD = mV/A/m × I × L / 1000")
+        df_vd = pd.DataFrame([
+            {"ขนาด (mm²)": k, "3 เฟส": MVAM_3PH[k], "1 เฟส": MVAM_1PH.get(k, "-")}
+            for k in sorted(MVAM_3PH.keys())
+        ])
+        st.dataframe(df_vd, hide_index=True, use_container_width=True, height=300)
+
+        st.markdown("#### พิกัดเบรกเกอร์มาตรฐาน (AT)")
+        st.caption("ขนาด standard ที่ใช้ปัดขึ้น")
+        st.dataframe(pd.DataFrame({"AT (A)": STANDARD_CB_AT}),
+                     hide_index=True, use_container_width=True, height=240)
+
+    with c4:
+        st.markdown("#### สูตร / เกณฑ์การออกแบบ (สรุป)")
+        st.dataframe(pd.DataFrame(DESIGN_RULES), hide_index=True, use_container_width=True, height=420)
+
+        st.markdown("#### Demand Factor ตามประเภทโหลด")
+        st.dataframe(pd.DataFrame(DEMAND_FACTORS), hide_index=True, use_container_width=True)
+
+        st.markdown("#### ตัวคูณปรับค่า (Ca / Cg)")
+        st.dataframe(pd.DataFrame(CORRECTION_FACTORS), hide_index=True, use_container_width=True)
+
+    st.info("📌 ตารางเหล่านี้เป็นค่าอ้างอิงเพื่อความสะดวก · มาตรฐานเต็มดูได้จาก วสท. "
+            "(Thai Electrical Code 2021 / EIT 022001-22)")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Calc-dependent tabs — render only after the user presses 🧮 คำนวณ
+# (แท็บ Wireway และ มาตรฐาน ด้านบน render ไปก่อน จึงใช้งานได้เสมอ)
+# ══════════════════════════════════════════════════════════════════════════════
+if not calc:
+    for _t in (tab_schedule, tab_bom, tab_plc):
+        with _t:
+            st.info("👆 กรอกข้อมูลโหลดด้านบน แล้วกดปุ่ม **🧮 คำนวณ / อัพเดทผลลัพธ์** "
+                    "เพื่อแสดงผลในแท็บนี้")
+    st.stop()
+
+# Unpack snapshot — ค่า sidebar ณ ตอนกดคำนวณ (ไม่ใช่ค่าปัจจุบันของ widget)
+results, sp_results = calc["results"], calc["sp_results"]
+feeder, phase_totals = calc["feeder"], calc["phase_totals"]
+motors, sp_loads, sensors = calc["motors"], calc["sp_loads"], calc["sensors"]
+sensor_di, sensor_ai, sensor_comm = (calc["sensor_di"], calc["sensor_ai"],
+                                     calc["sensor_comm"])
+n_vsd, n_relays = calc["n_vsd"], calc["n_relays"]
+df, voltage = calc["df"], calc["voltage"]
+main_cable_len, main_cable_type = calc["main_cable_len"], calc["main_cable_type"]
+has_plc = calc["has_plc"]
+plc_brand, plc_model = calc["plc_brand"], calc["plc_model"]
+extra_di, extra_dq = calc["extra_di"], calc["extra_dq"]
+include_panel, include_labour = calc["include_panel"], calc["include_labour"]
+extra_relays = calc["extra_relays"]
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 1 — Load Schedule
@@ -1037,305 +1261,3 @@ with tab_plc:
             st.dataframe(pd.DataFrame(io_rows), hide_index=True, use_container_width=True)
             st.markdown(f"**+ System extras:** {extra_di} DI, {extra_dq} DQ "
                         f"(E-stop, door interlock, alarm reset, etc.)")
-
-# ══════════════════════════════════════════════════════════════════════════════
-# TAB 4 — Panel Layout (graphic front view)
-# ══════════════════════════════════════════════════════════════════════════════
-with tab_layout:
-    st.subheader("MCC Panel Layout — Front View")
-    st.caption("จัดวางอัตโนมัติจากข้อมูล motor input · ขนาดอุปกรณ์เป็นมิลลิเมตรตามจริง · "
-               "ชี้เมาส์ที่อุปกรณ์เพื่อดูรายละเอียด")
-
-    # Panel drawing is heavy (hundreds of plotly shapes). Build it only when the
-    # user asks — so editing values in other tabs doesn't rebuild/redraw it.
-    lay_c1, lay_c2 = st.columns([1, 2])
-    if lay_c1.button("🔄 สร้าง / อัพเดท Panel Layout", type="primary",
-                     use_container_width=True):
-        st.session_state.show_layout = True
-    lay_c2.caption("⚡ แยกการวาดผังออกจากการแก้ค่า — กดปุ่มนี้เมื่อต้องการดู/อัพเดทผัง "
-                   "(ช่วยให้การแก้ค่าในแท็บอื่นไม่หน่วง)")
-
-    if not st.session_state.get("show_layout"):
-        st.info("กดปุ่ม **🔄 สร้าง / อัพเดท Panel Layout** ด้านบนเพื่อแสดงผังตู้ — "
-                "ผังมีอุปกรณ์จำนวนมาก จึงวาดเมื่อกดปุ่มเท่านั้นเพื่อความเร็ว")
-    else:
-        # ── Section 1: Incoming — Main CB + 3× ABB fuse + W-OP4 + Power Supply ──
-        main_is_mccb_l = feeder.main_cb_at > 63
-        sec_incoming = [
-            main_cb_comp(feeder.main_cb_at, main_is_mccb_l),
-            fuse_comp("L1"), fuse_comp("L2"), fuse_comp("L3"),
-            wop4_comp("Phase Protector"),
-            ps_comp("Power supply 24VDC 5A"),
-        ]
-
-        # ── Section 2: PLC — CPU + expansion modules ──
-        sec_plc: list = []
-        if has_plc:
-            plc_cfg_l = estimate_plc_io(
-                motors, brand=plc_brand, model=plc_model,
-                extra_di=int(extra_di), extra_dq=int(extra_dq),
-                sensor_di=sensor_di, sensor_ai=sensor_ai,
-            )
-            sec_plc = [plc_cpu_comp(f"{plc_brand} {plc_model}")]
-            for mod in plc_cfg_l.modules_needed:
-                sec_plc.append(plc_sm_comp(mod))
-
-        # ── Section 3: Inverters (VSD motors) ──
-        sec_vsd: list = []
-        for r in results:
-            if r.motor.control == "VSD":
-                for i in range(r.motor.qty):
-                    nm = r.motor.name if r.motor.qty == 1 else f"{r.motor.name} #{i+1}"
-                    sec_vsd.append(inverter_comp(nm, r.motor.kw, r.motor.vsd_brand))
-            elif r.motor.control == "SS":
-                for i in range(r.motor.qty):
-                    nm = r.motor.name if r.motor.qty == 1 else f"{r.motor.name} #{i+1}"
-                    sec_vsd.append(softstart_comp(nm, r.motor.kw))
-
-        # ── Section 4: Motor branch — MPCB (MS116) for every motor incl. VSD ──
-        sec_branch: list = []
-        for r in results:
-            for i in range(r.motor.qty):
-                nm = r.motor.name if r.motor.qty == 1 else f"{r.motor.name} #{i+1}"
-                model = ms116_model(r.fla)
-                sec_branch.append(mpcb_comp(nm, r.motor.kw, model))
-                if r.motor.control == "DOL":
-                    sec_branch.append(contactor_comp(nm, r.motor.kw))
-                elif r.motor.control == "Y-D":
-                    for _ in range(3):
-                        sec_branch.append(contactor_comp(nm, r.motor.kw))
-                # VSD / SS: no line contactor (drive/bypass handles switching)
-
-        # ── Section 5: Single-phase MCB 1P ──
-        sec_sp: list = []
-        for sr in sp_results:
-            for i in range(sr.load.qty):
-                nm = sr.load.name if sr.load.qty == 1 else f"{sr.load.name} #{i+1}"
-                sec_sp.append(mcb1p_comp(nm, sr.branch_cb_at))
-
-        # ── Section 6: Interface relays (RXG26BD + socket), ≥ จำนวน inverter ──
-        sec_relay: list = []
-        for i in range(n_relays):
-            tag = f"VSD interface #{i+1}" if i < n_vsd else f"Aux relay #{i+1}"
-            sec_relay.append(relay_comp(tag))
-
-        # ── Section 7: Terminals (2 per motor phase-set + sensors) ──
-        n_term = (sum(m.qty for m in motors) * 4
-                  + sum(s.qty for s in sp_loads) * 2
-                  + sensor_di * 2 + sensor_ai * 2)
-        sec_term = [terminal_comp(n_term)] if n_term else []
-
-        sections = [
-            ("INCOMING / CONTROL", sec_incoming),
-            ("PLC", sec_plc),
-            ("MOTOR BRANCH (MPCB + MC)", sec_branch),   # MPCB อยู่เหนือ VSD
-            ("DRIVES (VSD / SOFT START)", sec_vsd),
-            ("1-PHASE BRANCH (MCB 1P)", sec_sp),
-            (f"INTERFACE RELAYS (RXG26BD ×{n_relays})", sec_relay),
-            ("TERMINALS", sec_term),
-        ]
-
-        fig, (pw, ph) = build_panel_figure(sections, theme=PANEL_THEME)
-        st.plotly_chart(fig, use_container_width=True)
-
-        # Summary metrics + legend
-        n_dev = sum(len(s[1]) for s in sections)
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Recommended Panel (W×H)", f"{pw} × {ph} mm")
-        m2.metric("Total Devices", n_dev)
-        m3.metric("Interface Relays", f"{n_relays}", f"VSD {n_vsd} + extra {extra_relays}",
-                  delta_color="off")
-        m4.metric("Terminals", n_term)
-
-        st.markdown("""
-**Legend:**
-🟫 Main CB · ◻ ABB E91/32 Fuse ×3 · 🟥 WIP W-OP4 (Phase Protector + Volt Meter) · ⬛ Power Supply · 🟪 PLC/SM ·
-🟣 VSD (สีม่วง = Optidrive E3 จริง — มีจอ LED แดง + ปุ่มกด) · 🟧 Soft Starter ·
-🟦 MPCB (MS116) / Contactor · 🟩 MCB · ◽ Relay RXG26BD (เทา + LED เขียว) · 🟨 Terminal Blocks
-
-> 🔎 VSD ที่เลือกแบรนด์ **Sumitomo E3 / Invertek** จะวาดด้วยขนาดเฟรมจริงจาก datasheet
-> (Size 1: 83×173 · Size 2: 110×221 · Size 3: 131×261 · Size 4: 184×333 mm) + หน้าจอ LED
-
-> ⚠️ เป็น layout เบื้องต้นสำหรับประเมินขนาดตู้ — ยังไม่คิดความลึก (depth),
-> การระบายความร้อน, และระยะ clearance เฉพาะรุ่น (เช่น MS116 ต้องห่างแนวตั้ง 150mm)
-    """)
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# TAB 5 — Standards reference (วสท.)
-# ══════════════════════════════════════════════════════════════════════════════
-with tab_wireway:
-    st.subheader("📏 คำนวณขนาดราง Wireway / ท่อร้อยสาย (Conduit)")
-    st.caption(
-        "เลือก **ชนิดสาย + ขนาด + จำนวนเส้น** ในตารางด้านล่าง แล้วกด **ยืนยันและคำนวณ** → "
-        "โปรแกรมรวมพื้นที่หน้าตัดสาย แล้วเลือก **ราง Wireway** (สาย ≤ 20%) และ **ท่อร้อยสาย** "
-        "(สาย ≤ 40%) ที่เล็กที่สุดที่พอดี (เกณฑ์ วสท. / NEC)"
-    )
-
-    if "wireway_rows" not in st.session_state:
-        st.session_state.wireway_rows = pd.DataFrame([
-            {"ชนิดสาย": "THW (IEC01)", "ขนาด (mm²)": 2.5, "จำนวน (เส้น)": 12},
-            {"ชนิดสาย": "VCT-3C", "ขนาด (mm²)": 2.5, "จำนวน (เส้น)": 6},
-        ])
-
-    # ── Input form: edits commit only when the confirm button is pressed ──
-    with st.form("wireway_form"):
-        edited = st.data_editor(
-            st.session_state.wireway_rows,
-            num_rows="dynamic",
-            use_container_width=True,
-            hide_index=True,
-            key="wireway_editor",
-            column_config={
-                "ชนิดสาย": st.column_config.SelectboxColumn(
-                    "ชนิดสาย", options=CABLE_TYPE_OPTIONS, required=True,
-                    help="THW/NYY/CV = สายกำลัง · VCT/CVV/VTF/YSLY-JZ/VCT-G = สายคอนโทรล/สื่อสาร"),
-                "ขนาด (mm²)": st.column_config.SelectboxColumn(
-                    "ขนาด (mm²)", options=CABLE_SIZE_OPTIONS, required=True),
-                "จำนวน (เส้น)": st.column_config.NumberColumn(
-                    "จำนวน (เส้น)", min_value=0, step=1, format="%d", required=True),
-            },
-        )
-        confirmed = st.form_submit_button("✅ ยืนยันและคำนวณ", type="primary",
-                                          use_container_width=True)
-
-    if confirmed:
-        st.session_state.wireway_rows = edited.reset_index(drop=True)
-        st.session_state.wireway_done = True
-
-    if not st.session_state.get("wireway_done"):
-        st.info("👆 กรอกรายการสายแล้วกด **ยืนยันและคำนวณ** เพื่อหาขนาดราง/ท่อ")
-    else:
-        rows = st.session_state.wireway_rows
-        detail_rows = []
-        total_area = 0.0
-        warnings = []
-        for _, row in rows.iterrows():
-            ctype = row["ชนิดสาย"]
-            size = row["ขนาด (mm²)"]
-            qty = int(row["จำนวน (เส้น)"]) if pd.notna(row["จำนวน (เส้น)"]) else 0
-            if not ctype or pd.isna(size) or qty <= 0:
-                continue
-            area1 = cable_area(ctype, float(size))
-            if area1 is None:
-                warnings.append(f"{ctype} ขนาด {size:g} mm² — ไม่มีในตาราง (ข้ามแถวนี้)")
-                continue
-            line_area = area1 * qty
-            total_area += line_area
-            detail_rows.append({
-                "ชนิดสาย": ctype, "ขนาด (mm²)": f"{float(size):g}", "จำนวน": qty,
-                "พื้นที่/เส้น (mm²)": round(area1, 2),
-                "พื้นที่รวม (mm²)": round(line_area, 2),
-            })
-
-        for w in warnings:
-            st.warning("⚠️ " + w)
-
-        ww_label, ww_area, ww_pct = select_wireway(total_area)
-        cd_label, cd_area, cd_pct = select_conduit(total_area)
-
-        c1, c2, c3 = st.columns(3)
-        c1.metric("พื้นที่สายรวม", f"{total_area:,.0f} mm²")
-        c2.metric("ราง Wireway (≤20%)", ww_label or "—",
-                  f"{ww_pct:.1f}% ของหน้าตัด" if ww_label else None)
-        c3.metric("ท่อร้อยสาย Conduit (≤40%)", cd_label or "—",
-                  f"{cd_pct:.1f}% ของหน้าตัด" if cd_label else None)
-
-        if ww_label:
-            st.success(
-                f"✅ **ราง Wireway: {ww_label} mm** (หน้าตัด {ww_area:,.0f} mm²) — "
-                f"ต้องการหน้าตัด ≥ {total_area / WIREWAY_FILL:,.0f} mm² (สาย ≤ 20%)\n\n"
-                f"✅ **ท่อร้อยสาย: {cd_label}** (หน้าตัด {cd_area:,.0f} mm²) — "
-                f"ต้องการหน้าตัด ≥ {total_area / CONDUIT_FILL:,.0f} mm² (สาย ≤ 40%)"
-            )
-
-        if detail_rows:
-            st.markdown("#### รายละเอียดการคำนวณ")
-            st.dataframe(pd.DataFrame(detail_rows), hide_index=True,
-                         use_container_width=True)
-
-    with st.expander("📋 ตารางขนาดราง Wireway (20%) และ ท่อร้อยสาย (40%)"):
-        cw1, cw2 = st.columns(2)
-        with cw1:
-            st.markdown("**Wireway W×H (mm)**")
-            st.dataframe(pd.DataFrame([
-                {"ขนาดราง (mm)": lbl, "หน้าตัด (mm²)": f"{a:,.0f}",
-                 "ใช้ได้ 20% (mm²)": f"{a * WIREWAY_FILL:,.0f}"}
-                for lbl, a in WIREWAY_SIZES
-            ]), hide_index=True, use_container_width=True, height=340)
-        with cw2:
-            st.markdown("**Conduit (ท่อร้อยสาย)**")
-            st.dataframe(pd.DataFrame([
-                {"ขนาดท่อ": lbl, "หน้าตัด (mm²)": f"{a:,.0f}",
-                 "ใช้ได้ 40% (mm²)": f"{a * CONDUIT_FILL:,.0f}"}
-                for lbl, a in CONDUIT_SIZES
-            ]), hide_index=True, use_container_width=True, height=340)
-
-    with st.expander("📐 ตารางพื้นที่หน้าตัดสาย (mm² ต่อเส้น — รวมฉนวน)"):
-        area_df = pd.DataFrame(
-            {t: AREA_DATA[t] for t in CABLE_TYPE_OPTIONS}
-        ).T
-        area_df = area_df.reindex(columns=CABLE_SIZE_OPTIONS)
-        area_df.index.name = "ชนิดสาย \\ ขนาด (mm²)"
-        st.dataframe(area_df, use_container_width=True, height=420)
-
-    st.info("📌 เกณฑ์: พื้นที่หน้าตัดสายรวม ≤ **20%** ของราง Wireway · ≤ **40%** ของท่อร้อยสาย · "
-            "พื้นที่สายรวมฉนวน (OD) จากตารางผู้ผลิต — POWER: THW/NYY/CV · "
-            "CONTROL/COMM: VCT/CVV/VTF/YSLY-JZ(OZ)/VCT-G")
-
-# ══════════════════════════════════════════════════════════════════════════════
-with tab_std:
-    st.subheader("📖 ตารางมาตรฐานการออกแบบไฟฟ้า (วสท. / EIT 2564)")
-    st.caption("ตารางอ้างอิงสำหรับการออกแบบ — ตรวจสอบกับมาตรฐาน วสท. ฉบับจริงก่อนใช้งานจริง")
-
-    st.markdown("#### ตารางที่ 5-20 — สาย THW / IEC01 (Cu, PVC 70°C) · เดินในท่อร้อยสายในอากาศ")
-    st.caption("พิกัดกระแส (A) @ตัวนำ 70°C, รอบ 40°C · แบ่งหมวด: **กลุ่มที่ 1 / กลุ่มที่ 2** × "
-               "**จำนวนตัวนำกระแส 2 / 3** × **ลักษณะตัวนำ แกนเดียว / หลายแกน** · "
-               "โปรแกรมใช้คอลัมน์ กลุ่ม 2 · 3 ตัวนำ · แกนเดียว (3 เฟส)")
-    st.dataframe(table_5_20_df(), use_container_width=True, height=360)
-
-    st.markdown("#### ตารางที่ 5-27 — สาย CV / XLPE (Cu, 90°C) · เดินในท่อร้อยสายในอากาศ")
-    st.caption("พิกัดกระแส (A) @ตัวนำ 90°C, รอบ 40°C · แบ่งหมวดเดียวกับ 5-20 "
-               "(กลุ่ม 1/2 × 2/3 ตัวนำ × แกนเดียว/หลายแกน) · IEC 60502-1 · "
-               "XLPE ทนกระแสสูงกว่า PVC")
-    st.dataframe(table_5_27_df(), use_container_width=True, height=360)
-
-    cstd1, cstd2 = st.columns(2)
-    with cstd1:
-        st.markdown("#### ตารางที่ 4-1 — สายต่อหลักดิน (Grounding Electrode)")
-        st.caption("ตามขนาดตัวนำประธานรวม (Cu)")
-        st.dataframe(pd.DataFrame(TABLE_4_1), hide_index=True, use_container_width=True)
-    with cstd2:
-        st.markdown("#### ตารางที่ 4-2 — สายดินบริภัณฑ์ (Equipment Ground)")
-        st.caption("ตามพิกัด CB / OCP (AT)")
-        st.dataframe(pd.DataFrame(TABLE_4_2), hide_index=True, use_container_width=True)
-
-    st.divider()
-    c3, c4 = st.columns(2)
-    with c3:
-        st.markdown("#### แรงดันตก mV/A/m (Cu, PVC 70°C) — ตาราง ฐ.2")
-        st.caption("VD = mV/A/m × I × L / 1000")
-        df_vd = pd.DataFrame([
-            {"ขนาด (mm²)": k, "3 เฟส": MVAM_3PH[k], "1 เฟส": MVAM_1PH.get(k, "-")}
-            for k in sorted(MVAM_3PH.keys())
-        ])
-        st.dataframe(df_vd, hide_index=True, use_container_width=True, height=300)
-
-        st.markdown("#### พิกัดเบรกเกอร์มาตรฐาน (AT)")
-        st.caption("ขนาด standard ที่ใช้ปัดขึ้น")
-        st.dataframe(pd.DataFrame({"AT (A)": STANDARD_CB_AT}),
-                     hide_index=True, use_container_width=True, height=240)
-
-    with c4:
-        st.markdown("#### สูตร / เกณฑ์การออกแบบ (สรุป)")
-        st.dataframe(pd.DataFrame(DESIGN_RULES), hide_index=True, use_container_width=True, height=420)
-
-        st.markdown("#### Demand Factor ตามประเภทโหลด")
-        st.dataframe(pd.DataFrame(DEMAND_FACTORS), hide_index=True, use_container_width=True)
-
-        st.markdown("#### ตัวคูณปรับค่า (Ca / Cg)")
-        st.dataframe(pd.DataFrame(CORRECTION_FACTORS), hide_index=True, use_container_width=True)
-
-    st.info("📌 ตารางเหล่านี้เป็นค่าอ้างอิงเพื่อความสะดวก · มาตรฐานเต็มดูได้จาก วสท. "
-            "(Thai Electrical Code 2021 / EIT 022001-22)")
-
