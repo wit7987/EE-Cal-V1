@@ -15,6 +15,7 @@ from calculations import (
     wireway_for_cables, conduit_for_cable, wireway_inch_label,
     voltage_drop_v, vd_percent, cable_for_vd,
     VD_LIMIT_BRANCH, VD_LIMIT_TOTAL, main_cable_spec,
+    MOTOR_FLC_3PH, MOTOR_FLC_1PH,
 )
 from price_data import (
     get_cb_price, get_inverter_price, get_contactor_price, get_cable_price_per_m,
@@ -208,6 +209,8 @@ with st.sidebar:
 
 # ─── Motor Input Table ────────────────────────────────────────────────────────
 st.subheader("1️⃣  Motor Loads Input (3 เฟส)")
+st.caption("kW ที่ตรงขนาดมาตรฐาน → FLA จาก **ตารางที่ 8.1** (มอเตอร์เหนี่ยวนำ 4 ขั้ว 50Hz "
+           "ที่ 230/380/400V) อัตโนมัติ · PF/η ใช้คำนวณด้วยสูตรเฉพาะ kW ที่ไม่อยู่ในตาราง")
 
 DEFAULT_MOTORS = pd.DataFrame([
     {"Description": "Motor 1.5kW", "kW": 1.5, "Qty": 3, "Control": "VSD",
@@ -265,6 +268,7 @@ if motor_df is not None and len(motor_df) > 0:
                     if str(row.get("Drive control", "-")) in INVERTER_BRAND_OPTIONS
                     else DEFAULT_VSD_BRAND
                 ),
+                voltage=float(voltage),
             ))
         except Exception:
             pass
@@ -553,6 +557,25 @@ with tab_std:
     st.subheader("📖 ตารางมาตรฐานการออกแบบไฟฟ้า (วสท. / EIT 2564)")
     st.caption("ตารางอ้างอิงสำหรับการออกแบบ — ตรวจสอบกับมาตรฐาน วสท. ฉบับจริงก่อนใช้งานจริง")
 
+    st.markdown("#### ตารางที่ 8.1 — พิกัดกระแสโหลดเต็มที่มอเตอร์เหนี่ยวนำ (FLA)")
+    st.caption("ใช้ sizing สาย/CB มอเตอร์แทนค่าจากสูตร (โปรแกรมใช้ค่าตารางอัตโนมัติเมื่อ kW "
+               "ตรงขนาดมาตรฐาน) · ⚠️ 3φ 4kW@230V = 12A ตามหนังสือ ผิดลำดับจาก 3.7kW=15A "
+               "— ควรตรวจสอบต้นฉบับ")
+    c81a, c81b = st.columns(2)
+    with c81a:
+        st.markdown("**มอเตอร์ 3 เฟส 4 ขั้ว, 50 Hz**")
+        st.dataframe(pd.DataFrame([
+            {"kW": k, "HP": v[0], "230V (A)": v[1], "380V (A)": v[2], "400V (A)": v[3]}
+            for k, v in MOTOR_FLC_3PH.items()
+        ]), hide_index=True, use_container_width=True, height=360)
+    with c81b:
+        st.markdown("**มอเตอร์ 1 เฟส**")
+        st.dataframe(pd.DataFrame([
+            {"kW": k, "HP": v[0], "230V (A)": v[1], "240V (A)": v[2]}
+            for k, v in MOTOR_FLC_1PH.items()
+        ]), hide_index=True, use_container_width=True, height=360)
+
+    st.divider()
     st.markdown("#### ตารางที่ 5-20 — สาย THW / IEC01 (Cu, PVC 70°C) · เดินในท่อร้อยสายในอากาศ")
     st.caption("พิกัดกระแส (A) @ตัวนำ 70°C, รอบ 40°C · แบ่งหมวด: **กลุ่มที่ 1 / กลุ่มที่ 2** × "
                "**จำนวนตัวนำกระแส 2 / 3** × **ลักษณะตัวนำ แกนเดียว / หลายแกน** · "
@@ -661,6 +684,7 @@ with tab_schedule:
                 "L1 (A)": ph,
                 "L2 (A)": ph,
                 "L3 (A)": ph,
+                "I อ้างอิง": r.motor.fla_source,
                 "Branch CB AT (A)": r.branch_cb_at,
                 "Cable Type": r.motor.cable_type,
                 "Cable (mm²)": r.branch_cable_mm2,
@@ -690,6 +714,7 @@ with tab_schedule:
                 "L1 (A)": cur if assigned == "L1" else 0,
                 "L2 (A)": cur if assigned == "L2" else 0,
                 "L3 (A)": cur if assigned == "L3" else 0,
+                "I อ้างอิง": sr.load.fla_source,
                 "Branch CB AT (A)": sr.branch_cb_at,
                 "Cable Type": sr.load.cable_type,
                 "Cable (mm²)": sr.branch_cable_mm2,
@@ -710,6 +735,7 @@ with tab_schedule:
         "L1 (A)": round(phase_totals["L1"], 2),
         "L2 (A)": round(phase_totals["L2"], 2),
         "L3 (A)": round(phase_totals["L3"], 2),
+        "I อ้างอิง": "",
         "Branch CB AT (A)": "",
         "Cable Type": "",
         "Cable (mm²)": "",
@@ -828,10 +854,14 @@ with tab_schedule:
     with st.expander("ดูสูตรคำนวณ (Calculation Notes)"):
         st.markdown(f"""
 **Motor FLA:**
+- มอเตอร์ขนาดมาตรฐาน → ใช้พิกัดกระแสจาก **ตารางที่ 8.1** (เหนี่ยวนำ 4 ขั้ว 50Hz,
+  230/380/400V — ดูตารางเต็มในแท็บ 📖 มาตรฐาน) ตามแนวทาง วสท. สำหรับ sizing สาย/CB
+- kW ไม่ตรงตาราง → คำนวณด้วยสูตร:
 ```
 FLA = P × 1000 / (√3 × V × η × cos φ)
     = P × 1000 / (1.732 × {voltage} × η × PF)
 ```
+- คอลัมน์ **I อ้างอิง** ในตารางบอกว่าแต่ละแถวใช้ค่าจากตารางหรือสูตร
 
 **Branch CB Sizing:**
 - DOL / Y-Δ : CB ≥ 2.5 × FLA → ปัดขึ้น standard AT

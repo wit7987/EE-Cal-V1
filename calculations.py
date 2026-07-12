@@ -42,6 +42,84 @@ THW_AMPACITY = {
 STANDARD_CB_AT = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 150, 175,
                   200, 225, 250, 300, 350, 400, 500, 630, 800, 1000, 1250, 1600]
 
+# ─── ตารางที่ 8.1: พิกัดกระแสโหลดเต็มที่มอเตอร์เหนี่ยวนำ (A) ─────────────────
+# แหล่ง: หนังสือออกแบบ บทที่ 8 วงจรย่อยและสายป้อนมอเตอร์ หน้า 245 (ingest 2026-07-12)
+# ใช้ค่าจากตารางสำหรับ sizing สาย/CB มอเตอร์ขนาดมาตรฐาน (แนวทาง วสท.);
+# kW ที่ไม่ตรงตาราง → fallback เป็นสูตร
+# มอเตอร์ 3 เฟส 4 ขั้ว 50 Hz — kW: (HP, A@230V, A@380V, A@400V)
+MOTOR_FLC_3PH = {
+    0.37: (0.5, 2.0, 1.0, 1.0),
+    0.55: (0.75, 2.8, 1.6, 1.5),
+    0.75: (1.0, 3.6, 2.0, 1.9),
+    1.1: (1.5, 5.2, 2.6, 2.5),
+    1.5: (2.0, 6.8, 3.5, 3.4),
+    2.2: (3.0, 9.6, 5.0, 4.8),
+    3.0: (4.0, 11.0, 6.6, 6.3),
+    3.7: (5.0, 15.0, 7.7, 7.4),
+    4.0: (5.5, 12.0, 8.5, 8.1),   # 230V=12 ตามหนังสือ — ผิดลำดับจาก 3.7kW=15A (ตรวจสอบต้นฉบับ)
+    5.5: (7.5, 22.0, 11.0, 11.0),
+    7.5: (10.0, 28.0, 15.0, 15.0),
+    9.0: (12.0, 33.0, 18.0, 17.0),
+    11.0: (15.0, 42.0, 22.0, 21.0),
+    15.0: (20.0, 54.0, 30.0, 28.0),
+    18.5: (25.0, 68.0, 37.0, 35.0),
+    22.0: (30.0, 80.0, 44.0, 42.0),
+    30.0: (40.0, 104.0, 59.0, 57.0),
+    37.0: (50.0, 130.0, 72.0, 69.0),
+    45.0: (60.0, 154.0, 85.0, 81.0),
+    55.0: (75.0, 192.0, 104.0, 100.0),
+    75.0: (100.0, 248.0, 138.0, 131.0),
+    90.0: (125.0, 312.0, 170.0, 162.0),
+    110.0: (150.0, 360.0, 205.0, 195.0),
+    132.0: (180.0, 430.0, 245.0, 233.0),
+    147.0: (200.0, 480.0, 273.0, 259.0),
+    160.0: (220.0, 522.0, 300.0, 285.0),
+    185.0: (250.0, 600.0, 342.0, 325.0),
+    200.0: (270.0, 648.0, 370.0, 352.0),
+}
+
+# มอเตอร์ 1 เฟส — kW: (HP, A@230V, A@240V)
+MOTOR_FLC_1PH = {
+    0.37: (0.5, 3.9, 3.6),
+    0.55: (0.75, 5.2, 4.8),
+    0.75: (1.0, 6.6, 6.1),
+    1.1: (1.5, 9.6, 8.8),
+    1.5: (2.0, 13.0, 12.0),
+    1.8: (2.5, 16.0, 14.0),
+    2.2: (3.0, 19.0, 17.0),
+    3.0: (4.0, 24.0, 22.0),
+    4.0: (5.5, 30.0, 27.0),
+    4.4: (6.0, 35.0, 32.0),
+    5.2: (7.0, 40.0, 36.0),
+    5.5: (7.5, 42.0, 39.0),
+    6.0: (8.0, 44.0, 41.0),
+    7.0: (9.0, 49.0, 45.0),
+    7.5: (10.0, 54.0, 50.0),
+}
+
+_FLC_3PH_VCOL = {230: 1, 380: 2, 400: 3}
+_FLC_1PH_VCOL = {230: 1, 240: 2}
+
+
+def _flc_lookup(table: dict, vcols: dict, kw: float, voltage: float) -> float | None:
+    col = vcols.get(int(round(voltage)))
+    if col is None:
+        return None
+    for k, row in table.items():
+        if abs(k - kw) < 0.005:
+            return float(row[col])
+    return None
+
+
+def motor_flc_3ph(kw: float, voltage: float = 380) -> float | None:
+    """FLA มอเตอร์ 3 เฟส จากตาราง 8.1 — None ถ้า kW/แรงดันไม่อยู่ในตาราง"""
+    return _flc_lookup(MOTOR_FLC_3PH, _FLC_3PH_VCOL, kw, voltage)
+
+
+def motor_flc_1ph(kw: float, voltage: float = 230) -> float | None:
+    """FLA มอเตอร์ 1 เฟส จากตาราง 8.1 — None ถ้า kW/แรงดันไม่อยู่ในตาราง"""
+    return _flc_lookup(MOTOR_FLC_1PH, _FLC_1PH_VCOL, kw, voltage)
+
 # ─── Voltage drop tables: mV/A/m, copper PVC 70°C (วสท. ตาราง ฐ.2 style) ────
 # 3-phase (line-to-line) and 1-phase (line-neutral, ไป-กลับ)
 MVAM_3PH = {
@@ -251,11 +329,24 @@ class MotorLoad:
     eff: float = DEFAULT_EFF
     cable_type: str = "THW 3C (ในท่อ)"
     vsd_brand: str = "Schneider ATV320"   # used only when control == "VSD"
+    voltage: float = VOLTAGE_3PH          # line-to-line system voltage
+
+    @property
+    def flc_table(self) -> float | None:
+        """FLA จากตาราง 8.1 (230/380/400V) — None ถ้า kW ไม่ตรงขนาดมาตรฐาน"""
+        return motor_flc_3ph(self.kw, self.voltage)
 
     @property
     def fla(self) -> float:
-        """Full Load Ampere per motor (3-phase)"""
-        return (self.kw * 1000) / (SQRT3 * VOLTAGE_3PH * self.eff * self.pf)
+        """Full Load Ampere per motor (3-phase) — ตาราง 8.1 ก่อน, สูตร fallback"""
+        t = self.flc_table
+        if t is not None:
+            return t
+        return (self.kw * 1000) / (SQRT3 * self.voltage * self.eff * self.pf)
+
+    @property
+    def fla_source(self) -> str:
+        return "ตาราง 8.1" if self.flc_table is not None else "สูตร"
 
     @property
     def branch_cb_at(self) -> float:
@@ -300,9 +391,24 @@ class SinglePhaseLoad:
     cable_length_m: float = 30.0
 
     @property
+    def flc_table(self) -> float | None:
+        """FLA มอเตอร์ 1φ จากตาราง 8.1 (230/240V) — เฉพาะ is_motor"""
+        if not self.is_motor:
+            return None
+        return motor_flc_1ph(self.watt / 1000.0, self.voltage)
+
+    @property
     def fla(self) -> float:
-        """Full Load Ampere (single phase): I = P / (V × η × PF)"""
+        """Full Load Ampere (single phase) — มอเตอร์ใช้ตาราง 8.1 ก่อน, สูตร fallback:
+        I = P / (V × η × PF)"""
+        t = self.flc_table
+        if t is not None:
+            return t
         return self.watt / (self.voltage * self.eff * self.pf)
+
+    @property
+    def fla_source(self) -> str:
+        return "ตาราง 8.1" if self.flc_table is not None else "สูตร"
 
     @property
     def branch_cb_at(self) -> float:
